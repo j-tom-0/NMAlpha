@@ -136,23 +136,43 @@ INT_KEYED_DICT_VARS = {
 PENDING_RACE_SESSION_KEY = "pending_race_session"
 
 
+def _snapshot_pristine_engine_state() -> dict:
+    """Capture the original clean 2026 starting data from engine.py.
+
+    This is intentionally taken once, at import time, before any browser
+    session is loaded into engine.py. New games must be built from this
+    immutable template, not from engine.py's current module globals, because
+    those globals are temporarily overwritten with whichever user's league is
+    being processed. Building from live globals caused new sessions to inherit
+    another user's already-played stats/history.
+    """
+    snapshot = {}
+    for name in STATE_VARS:
+        if name == "current_race":
+            snapshot[name] = 0
+        elif name == "team":
+            snapshot[name] = None
+        elif name in SET_VARS:
+            snapshot[name] = set()
+        else:
+            snapshot[name] = copy.deepcopy(getattr(engine, name))
+    snapshot[PENDING_RACE_SESSION_KEY] = None
+    return snapshot
+
+
+# Never mutate this directly. Every new league deep-copies this clean baseline.
+PRISTINE_ENGINE_STATE = _snapshot_pristine_engine_state()
+
+
 def new_state_dict():
     """Build a brand-new game's state as a plain dict, before it's ever
     been loaded into engine.py. Mirrors what engine.py's module-level code
     already sets up, plus the two variables main() would otherwise set."""
-    state = {}
-    for name in STATE_VARS:
-        if name == "current_race":
-            state[name] = 0
-        elif name == "team":
-            state[name] = None
-        elif name in SET_VARS:
-            state[name] = set()
-        else:
-            # Pull the module's own initial value (deep-copied so a fresh
-            # game never shares mutable containers with another instance,
-            # and so repeated new-game calls don't bleed into each other).
-            state[name] = copy.deepcopy(getattr(engine, name))
+    # Start from the original clean launch template, not from engine.py's
+    # current globals. The current globals may be another browser session's
+    # already-played league because the backend swaps sessions into engine.py
+    # one request at a time.
+    state = copy.deepcopy(PRISTINE_ENGINE_STATE)
     state[PENDING_RACE_SESSION_KEY] = None
 
     # The static seed `prospects` list includes some real Cup-experienced
